@@ -1,6 +1,9 @@
 package com.yousef.dlmanager
 
 import android.Manifest
+import android.content.Intent
+import com.yousef.dlmanager.util.LinkUtil
+import com.yousef.dlmanager.util.PostResolver
 import android.graphics.Color as AColor
 import android.os.Build
 import android.os.Bundle
@@ -54,7 +57,19 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         val app = application as App
         lifecycleScope.launch { app.queues.closeApp.collect { finishAndRemoveTask() } }
+        if (savedInstanceState == null) handleIntent(intent)
         setContent { AppTheme { AppRoot(vm) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        val url = LinkUtil.firstUrl(i?.getStringExtra(Intent.EXTRA_TEXT) ?: i?.dataString) ?: return
+        if (PostResolver.isPost(url)) vm.openPost(url)
     }
 
     override fun onStart() {
@@ -77,6 +92,7 @@ fun AppRoot(vm: MainViewModel) {
     val pending by vm.pendingUrl.collectAsStateWithLifecycle()
     val clip by vm.clipUrl.collectAsStateWithLifecycle()
     val queues by vm.queues.collectAsStateWithLifecycle()
+    val post by vm.post.collectAsStateWithLifecycle()
     LaunchedEffect(pending) { if (pending != null) showAdd = true }
 
     AppBackground {
@@ -136,6 +152,7 @@ fun AppRoot(vm: MainViewModel) {
         )
     }
     inspectId?.let { id -> InspectorSheet(vm, id) { inspectId = null } }
+    post?.let { st -> PostSheet(st, onDownload = { vm.downloadPost(it) }, onDismiss = { vm.closePost() }) }
 }
 
 @Composable

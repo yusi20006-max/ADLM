@@ -95,6 +95,7 @@ fun InspectorSheet(vm: MainViewModel, id: Long, onDismiss: () -> Unit) {
                         InfoRow("سرور میزبان", runCatching { Uri.parse(d.url).host }.getOrNull() ?: "—", ltr = true)
                         InfoRow("مسیر ذخیره", Uri.decode(d.savePath), ltr = true)
                         InfoRow("حجم", if (d.totalBytes > 0) formatBytes(d.totalBytes) else "نامشخص")
+                        InfoRow("تاریخ افزودن", shamsiDateTime(d.createdAt).replace("\n", " "))
                         InfoRow("تعداد تردها", d.threads.toString().toFa())
                         InfoRow("پشتیبانی از Resume", if (d.acceptRanges) "بله" else "خیر")
                         if (d.status == Status.FAILED && d.error != null) InfoRow("خطا", d.error)
@@ -172,7 +173,7 @@ fun InspectorSheet(vm: MainViewModel, id: Long, onDismiss: () -> Unit) {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(logs, key = { it.id }) { l ->
                                     Row {
-                                        Text(fmt.format(Date(l.time)).toFa(), color = C.TextLo, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(64.dp))
+                                        Text(shamsiDateTime(l.time), color = C.TextLo, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(76.dp))
                                         Text(l.message, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }

@@ -268,7 +268,7 @@ private fun LazyItemScope.DownloadCard(
                         Status.FAILED -> d.error ?: "ناموفق"
                         else -> statusLabel(d.status)
                     }
-                    Text(line, color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("$line • ${shamsiDate(d.createdAt)}", color = color, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     SegmentedProgressBar(lengths, doneList, color)
                     Row {
                         Text(

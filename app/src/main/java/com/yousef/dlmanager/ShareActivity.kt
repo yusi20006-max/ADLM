@@ -13,6 +13,7 @@ import com.yousef.dlmanager.service.DownloadController
 import com.yousef.dlmanager.ui.AddDownloadDialog
 import com.yousef.dlmanager.ui.theme.AppTheme
 import com.yousef.dlmanager.util.LinkUtil
+import com.yousef.dlmanager.util.PostResolver
 import kotlinx.coroutines.launch
 
 class ShareActivity : ComponentActivity() {
@@ -20,6 +21,15 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = application as App
         val url = LinkUtil.firstUrl(intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.dataString) ?: ""
+        if (PostResolver.isPost(url)) {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .putExtra(Intent.EXTRA_TEXT, url)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            finish()
+            return
+        }
         setContent {
             AppTheme {
                 val flow = remember { app.db.dao().observeQueues() }

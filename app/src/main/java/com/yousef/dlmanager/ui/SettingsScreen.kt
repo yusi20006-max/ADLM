@@ -73,7 +73,7 @@ fun SettingsScreen(vm: MainViewModel) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("پوشه ذخیره فایل‌ها", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    if (tree == null) "پیش‌فرض: Download/DLManager" else "پوشه انتخابی: ${folderName ?: "نامشخص"}",
+                    if (tree == null) "پیش‌فرض: Download/ADLM" else "پوشه انتخابی: ${folderName ?: "نامشخص"}",
                     color = C.TextLo, style = MaterialTheme.typography.bodySmall
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

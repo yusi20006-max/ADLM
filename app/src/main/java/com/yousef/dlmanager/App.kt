@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
 
 class App : Application() {
     val db by lazy { AppDatabase.get(this) }
-    val engine by lazy { DownloadEngine(db.dao()) }
+    val engine by lazy { DownloadEngine(this, db.dao()) }
     val network by lazy { NetworkMonitor(this) }
     val queues by lazy { QueueManager(this) }
     val wifiOnly by lazy {
@@ -32,12 +32,15 @@ class App : Application() {
             val d = dao.get(id)
             if (d != null) {
                 try {
-                    val tree = dataStore.data.first()[SettingsKeys.TREE_URI]
-                    val finalUri = Storage.finalize(this, d, tree)
-                    dao.updateSavePath(id, finalUri)
+                    if (d.savePath.startsWith("content://")) {
+                        Storage.markComplete(this, d.savePath)
+                    } else {
+                        val tree = dataStore.data.first()[SettingsKeys.TREE_URI]
+                        dao.updateSavePath(id, Storage.finalize(this, d, tree))
+                    }
                     dao.insertLog(LogEntity(downloadId = id, message = "فایل ذخیره شد"))
                 } catch (e: Exception) {
-                    dao.insertLog(LogEntity(downloadId = id, message = "خطا در انتقال فایل: ${e.message}"))
+                    dao.insertLog(LogEntity(downloadId = id, message = "خطا در ذخیره فایل: ${e.message}"))
                 }
             }
         }

@@ -1,14 +1,17 @@
 package com.yousef.dlmanager.engine
 
+import android.content.Context
 import com.yousef.dlmanager.data.*
+import com.yousef.dlmanager.storage.Storage
 import com.yousef.dlmanager.util.withHeaders
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
-import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -21,7 +24,7 @@ data class Progress(
     val chunkBytes: List<Long>
 )
 
-class DownloadEngine(private val dao: DownloadDao) {
+class DownloadEngine(private val ctx: Context, private val dao: DownloadDao) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -35,7 +38,7 @@ class DownloadEngine(private val dao: DownloadDao) {
     private val _progress = MutableStateFlow<Map<Long, Progress>>(emptyMap())
     val progress: StateFlow<Map<Long, Progress>> = _progress
 
-    @Volatile var speedLimitBps: Long = 0L          // 0 = نامحدود
+    @Volatile var speedLimitBps: Long = 0L
     @Volatile var maxRetries: Int = 5
     @Volatile var onCompleted: (suspend (Long) -> Unit)? = null
 
@@ -69,7 +72,7 @@ class DownloadEngine(private val dao: DownloadDao) {
         jobs.remove(id)?.cancel()
         scope.launch {
             val d = dao.get(id)
-            if (d != null && deleteFile) File(d.savePath).delete()
+            if (d != null && deleteFile && d.status != Status.COMPLETED) Storage.deleteQuiet(ctx, d.savePath)
             dao.delete(id)
             _progress.update { it - id }
         }
@@ -80,19 +83,33 @@ class DownloadEngine(private val dao: DownloadDao) {
     private suspend fun log(id: Long, msg: String) = dao.insertLog(LogEntity(downloadId = id, message = msg))
 
     private suspend fun run(id: Long) {
-        var d = dao.get(id) ?: return
         try {
             dao.updateStatus(id, Status.DOWNLOADING)
+            var d = dao.get(id) ?: return
             log(id, "اتصال به سرور…")
 
-            if (d.totalBytes <= 0 || dao.chunks(id).isEmpty()) {
+            val fresh = d.totalBytes <= 0 || dao.chunks(id).isEmpty()
+            if (fresh) {
                 d = probe(d)
                 prepareChunks(d)
             }
-            val file = File(d.savePath)
-            file.parentFile?.mkdirs()
-            if (!file.exists() || file.length() != d.totalBytes && d.totalBytes > 0) {
-                RandomAccessFile(file, "rw").use { if (d.totalBytes > 0) it.setLength(d.totalBytes) }
+
+            val needsDest = !d.savePath.startsWith("content://") &&
+                d.downloadedBytes == 0L && !File(d.savePath).exists()
+            if (needsDest) {
+                val tree = ctx.dataStore.data.first()[SettingsKeys.TREE_URI]
+                val path = Storage.createDestination(ctx, d, tree)
+                dao.updateSavePath(id, path)
+                d = d.copy(savePath = path)
+                log(id, "فایل مقصد ساخته شد")
+            }
+            if (fresh) {
+                try {
+                    Storage.prepare(ctx, d.savePath, d.totalBytes)
+                } catch (e: IOException) {
+                    dao.deleteChunks(id)
+                    throw e
+                }
             }
 
             val chunks = dao.chunks(id)
@@ -131,7 +148,7 @@ class DownloadEngine(private val dao: DownloadDao) {
                 }
             }
 
-            dao.updateProgress(id, d.totalBytes.takeIf { it > 0 } ?: file.length())
+            dao.updateProgress(id, if (total > 0) total else counters.sumOf { it.get() })
             onCompleted?.invoke(id)
             dao.updateStatus(id, Status.COMPLETED)
             log(id, "دانلود با موفقیت کامل شد")
@@ -190,8 +207,8 @@ class DownloadEngine(private val dao: DownloadDao) {
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
-            val done = counter.get()
-            val from = c.start + done
+            if (!d.acceptRanges) counter.set(0)
+            val from = c.start + counter.get()
             if (c.end >= 0 && from > c.end) return
             try {
                 val rb = Request.Builder().url(d.url).withHeaders(d.headers)
@@ -202,15 +219,19 @@ class DownloadEngine(private val dao: DownloadDao) {
                     if (!r.isSuccessful) throw HttpError(r.code)
                     if (d.acceptRanges && r.code != 206) throw IOException("سرور Range را نادیده گرفت")
                     val body = r.body ?: throw IOException("پاسخ خالی")
-                    RandomAccessFile(File(d.savePath), "rw").use { raf ->
-                        raf.seek(from)
-                        val buf = ByteArray(32 * 1024)
+                    Storage.openSink(ctx, d.savePath).use { sink ->
+                        val ch = sink.channel
+                        val buf = ByteArray(64 * 1024)
+                        val bb = ByteBuffer.wrap(buf)
+                        var pos = from
                         val src = body.byteStream()
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val n = src.read(buf)
                             if (n < 0) break
-                            raf.write(buf, 0, n)
+                            bb.clear()
+                            bb.limit(n)
+                            while (bb.hasRemaining()) pos += ch.write(bb, pos)
                             counter.addAndGet(n.toLong())
                             throttle(n)
                         }
@@ -224,6 +245,8 @@ class DownloadEngine(private val dao: DownloadDao) {
                 if (e.code in listOf(401, 403, 404, 410) || attempt >= maxRetries) throw e
                 attempt++
                 backoff(d.id, attempt, e)
+            } catch (e: FileNotFoundException) {
+                throw e
             } catch (e: Exception) {
                 if (attempt >= maxRetries) throw e
                 attempt++
@@ -270,6 +293,7 @@ class DownloadEngine(private val dao: DownloadDao) {
         e is java.net.UnknownHostException -> "اتصال اینترنت برقرار نیست"
         e is java.net.SocketTimeoutException -> "زمان اتصال به پایان رسید"
         e.message?.contains("ENOSPC") == true -> "حافظه دستگاه پر شده است"
+        e is FileNotFoundException -> "فایل مقصد پیدا نشد؛ شاید پاک شده باشد"
         else -> e.message ?: "خطای نامشخص"
     }
 }

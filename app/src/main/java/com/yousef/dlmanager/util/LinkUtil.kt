@@ -4,6 +4,7 @@ import okhttp3.Request
 
 object LinkUtil {
     private val media = setOf(
+        "m3u8",
         "mp4", "mkv", "webm", "avi", "mov", "3gp", "flv", "m4v",
         "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"
     )

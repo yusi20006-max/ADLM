@@ -55,6 +55,12 @@ interface DownloadDao {
     @Query("DELETE FROM chunks WHERE downloadId = :id")
     suspend fun deleteChunks(id: Long)
 
+    @Query("UPDATE downloads SET fileName = :name WHERE id = :id")
+    suspend fun updateFileName(id: Long, name: String)
+
+    @Query("UPDATE downloads SET totalBytes = :t, acceptRanges = 1 WHERE id = :id")
+    suspend fun updateTotal(id: Long, t: Long)
+
     @Insert suspend fun insertLog(l: LogEntity)
 
     @Query("SELECT * FROM logs WHERE downloadId = :id ORDER BY time DESC LIMIT 200")

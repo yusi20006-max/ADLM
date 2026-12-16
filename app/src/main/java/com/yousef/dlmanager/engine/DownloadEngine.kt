@@ -4,6 +4,7 @@ import android.content.Context
 import com.yousef.dlmanager.data.*
 import com.yousef.dlmanager.storage.Storage
 import com.yousef.dlmanager.util.withHeaders
+import com.yousef.dlmanager.util.LinkUtil
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.OkHttpClient
@@ -83,6 +84,21 @@ class DownloadEngine(private val ctx: Context, private val dao: DownloadDao) {
             dao.updateStatus(id, Status.DOWNLOADING)
             var d = dao.get(id) ?: return
             log(id, "اتصال به سرور…")
+
+            if (LinkUtil.ext(d.url) == "m3u8") {
+                val bytes = HlsDownloader(
+                    ctx, dao, client,
+                    { throttle(it) },
+                    { m -> log(id, m) }
+                ) { p -> _progress.update { it + (id to p) } }.download(d)
+                dao.updateProgress(id, bytes)
+                dao.updateTotal(id, bytes)
+                onCompleted?.invoke(id)
+                dao.updateStatus(id, Status.COMPLETED)
+                log(id, "دانلود با موفقیت کامل شد")
+                _progress.update { it - id }
+                return
+            }
 
             val fresh = d.totalBytes <= 0 || dao.chunks(id).isEmpty()
             if (fresh) {
@@ -272,7 +288,7 @@ class DownloadEngine(private val ctx: Context, private val dao: DownloadDao) {
             val total = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: r.header("Content-Length")?.toLongOrNull() ?: -1
             if (!r.isSuccessful) throw HttpError(r.code)
-            if (d.totalBytes > 0 && total != d.totalBytes) {
+            if (d.totalBytes > 0 && total != d.totalBytes && LinkUtil.ext(d.url) != "m3u8") {
                 throw IOException("حجم فایل لینک جدید با فایل قبلی یکسان نیست")
             }
         }

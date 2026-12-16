@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.yousef.dlmanager.App
 import com.yousef.dlmanager.data.*
 import com.yousef.dlmanager.engine.Progress
+import com.yousef.dlmanager.engine.HlsParser
 import com.yousef.dlmanager.engine.QueueScheduler
 import com.yousef.dlmanager.service.DownloadController
 import com.yousef.dlmanager.storage.Storage

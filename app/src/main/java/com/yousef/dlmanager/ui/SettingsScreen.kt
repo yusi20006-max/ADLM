@@ -69,6 +69,8 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
+        ProxyCard()
+
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("پوشه ذخیره فایل‌ها", style = MaterialTheme.typography.titleSmall)

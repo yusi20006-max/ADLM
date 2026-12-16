@@ -246,7 +246,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun probeSize(s: Sniffed): Long = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder().url(s.url).header("Range", "bytes=0-0").withHeaders(headersFor(s)).build()
-            http.newCall(req).execute().use { r ->
+            app.engine.client.newCall(req).execute().use { r ->
                 r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                     ?: r.header("Content-Length")?.toLongOrNull() ?: -1L
             }

@@ -26,11 +26,7 @@ data class Progress(
 
 class DownloadEngine(private val ctx: Context, private val dao: DownloadDao) {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    @Volatile var client: OkHttpClient = HttpFactory.build(ProxySettings())
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<Long, Job>()

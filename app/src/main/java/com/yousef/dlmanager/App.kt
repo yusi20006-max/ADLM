@@ -3,9 +3,13 @@ package com.yousef.dlmanager
 import android.app.Application
 import com.yousef.dlmanager.data.*
 import com.yousef.dlmanager.engine.DownloadEngine
+import com.yousef.dlmanager.engine.HttpFactory
 import com.yousef.dlmanager.engine.NetworkMonitor
+import com.yousef.dlmanager.engine.ProxySettings
 import com.yousef.dlmanager.engine.QueueManager
 import com.yousef.dlmanager.engine.QueueScheduler
+import com.yousef.dlmanager.engine.WebProxy
+import com.yousef.dlmanager.engine.toProxy
 import com.yousef.dlmanager.service.NotificationHelper
 import com.yousef.dlmanager.storage.Storage
 import kotlinx.coroutines.*
@@ -21,7 +25,15 @@ class App : Application() {
     val wifiOnly by lazy {
         dataStore.data.map { it[SettingsKeys.WIFI_ONLY] ?: false }.distinctUntilChanged()
     }
+    @Volatile var proxy = ProxySettings()
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun applyProxy(p: ProxySettings) {
+        proxy = p
+        HttpFactory.installSocksAuth(p)
+        engine.client = HttpFactory.build(p)
+        WebProxy.apply(p)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -47,7 +59,9 @@ class App : Application() {
 
         appScope.launch {
             db.dao().resetStale()
-            engine.speedLimitBps = dataStore.data.first()[SettingsKeys.SPEED_LIMIT] ?: 0L
+            val prefs = dataStore.data.first()
+            engine.speedLimitBps = prefs[SettingsKeys.SPEED_LIMIT] ?: 0L
+            applyProxy(prefs.toProxy())
             queues.start()
             QueueScheduler.reschedule(this@App, db.dao().queues())
         }

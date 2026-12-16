@@ -1,0 +1,52 @@
+package com.yousef.dlmanager
+
+import android.app.Application
+import com.yousef.dlmanager.data.*
+import com.yousef.dlmanager.engine.DownloadEngine
+import com.yousef.dlmanager.engine.NetworkMonitor
+import com.yousef.dlmanager.engine.QueueManager
+import com.yousef.dlmanager.engine.QueueScheduler
+import com.yousef.dlmanager.service.NotificationHelper
+import com.yousef.dlmanager.storage.Storage
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+class App : Application() {
+    val db by lazy { AppDatabase.get(this) }
+    val engine by lazy { DownloadEngine(db.dao()) }
+    val network by lazy { NetworkMonitor(this) }
+    val queues by lazy { QueueManager(this) }
+    val wifiOnly by lazy {
+        dataStore.data.map { it[SettingsKeys.WIFI_ONLY] ?: false }.distinctUntilChanged()
+    }
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        NotificationHelper.createChannels(this)
+
+        engine.onCompleted = { id ->
+            val dao = db.dao()
+            val d = dao.get(id)
+            if (d != null) {
+                try {
+                    val tree = dataStore.data.first()[SettingsKeys.TREE_URI]
+                    val finalUri = Storage.finalize(this, d, tree)
+                    dao.updateSavePath(id, finalUri)
+                    dao.insertLog(LogEntity(downloadId = id, message = "فایل ذخیره شد"))
+                } catch (e: Exception) {
+                    dao.insertLog(LogEntity(downloadId = id, message = "خطا در انتقال فایل: ${e.message}"))
+                }
+            }
+        }
+
+        appScope.launch {
+            db.dao().resetStale()
+            engine.speedLimitBps = dataStore.data.first()[SettingsKeys.SPEED_LIMIT] ?: 0L
+            queues.start()
+            QueueScheduler.reschedule(this@App, db.dao().queues())
+        }
+    }
+}
